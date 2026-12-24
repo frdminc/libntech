@@ -3445,6 +3445,15 @@ static void test_string_escape_utf8(void)
     assert_json_strings_eq("\xe4\xb8\xad", "\xe4\xb8\xad");
     assert_json_strings_eq("\xf0\x9f\x98\x80", "\xf0\x9f\x98\x80");
 
+    // First and last valid sequences of each length (RFC 3629 section 4)
+    assert_json_strings_eq("\xc2\x80\xdf\xbf", "\xc2\x80\xdf\xbf");
+    assert_json_strings_eq(
+        "\xe0\xa0\x80\xed\x9f\xbf\xee\x80\x80",
+        "\xe0\xa0\x80\xed\x9f\xbf\xee\x80\x80");
+    assert_json_strings_eq(
+        "\xf0\x90\x80\x80\xf4\x8f\xbf\xbf",
+        "\xf0\x90\x80\x80\xf4\x8f\xbf\xbf");
+
     /* Anything else is still escaped byte by byte: invalid, truncated,
      * overlong, surrogate, beyond U+10FFFF, and control characters.  Encode
      * only: the conformant decoder (CFE-4730) reads \u00XX as U+00XX, not as
@@ -3455,6 +3464,12 @@ static void test_string_escape_utf8(void)
     assert_encodes_to("\xc0\xaf", "\\u00c0\\u00af");
     assert_encodes_to("\xed\xa0\x80", "\\u00ed\\u00a0\\u0080");
     assert_encodes_to("\xf4\x90\x80\x80", "\\u00f4\\u0090\\u0080\\u0080");
+    assert_encodes_to("\xc2", "\\u00c2");
+    assert_encodes_to("\xe0\x9f\xbf", "\\u00e0\\u009f\\u00bf");
+    assert_encodes_to("\xf0\x8f\xbf\xbf", "\\u00f0\\u008f\\u00bf\\u00bf");
+    assert_encodes_to("\xf5\x80\x80\x80", "\\u00f5\\u0080\\u0080\\u0080");
+    assert_encodes_to("\x80\xc2\x80", "\\u0080\xc2\x80");
+    assert_encodes_to("\xe4\xb8\xc3\xa9", "\\u00e4\\u00b8\xc3\xa9");
     assert_json_strings_eq("\x01\x7f", "\\u0001\\u007f");
 
     /* Valid UTF-8 round-trips unchanged.  Bytes that are not valid UTF-8
@@ -3484,6 +3499,23 @@ static void test_string_escape_utf8(void)
         JsonDestroy(json);
         free(written);
     }
+
+    // Object keys share JsonEncodeString() and round-trip through JsonParse()
+    JsonElement *const obj = JsonObjectCreate(1);
+    JsonObjectAppendString(obj, "caf\xc3\xa9", "\xe4\xb8\xad");
+    Writer *const w = StringWriter();
+    JsonWriteCompact(w, obj);
+    char *const out = StringWriterClose(w);
+    JsonDestroy(obj);
+    assert_string_equal("{\"caf\xc3\xa9\":\"\xe4\xb8\xad\"}", out);
+
+    const char *obj_data = out;
+    JsonElement *parsed = NULL;
+    assert_int_equal(JSON_PARSE_OK, JsonParse(&obj_data, &parsed));
+    assert_string_equal(
+        "\xe4\xb8\xad", JsonObjectGetAsString(parsed, "caf\xc3\xa9"));
+    JsonDestroy(parsed);
+    free(out);
 }
 
 #define assert_json5_data_eq(_size, unescaped, escaped)           \
